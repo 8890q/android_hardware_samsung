@@ -368,7 +368,7 @@ static const char * const device_table[SND_DEVICE_MAX] = {
     [SND_DEVICE_IN_SPEAKER_MIC] = "speaker-mic",
     [SND_DEVICE_IN_HEADSET_MIC] = "headset-mic",
     [SND_DEVICE_IN_EARPIECE_MIC_AEC] = "earpiece-mic",
-    [SND_DEVICE_IN_SPEAKER_MIC_AEC] = "voice-speaker-mic",
+    [SND_DEVICE_IN_SPEAKER_MIC_AEC] = "speaker-mic",
     [SND_DEVICE_IN_HEADSET_MIC_AEC] = "headset-mic",
     [SND_DEVICE_IN_VOICE_MIC] = "voice-mic",
     [SND_DEVICE_IN_VOICE_EARPIECE_MIC] = "voice-earpiece-mic",
@@ -3977,6 +3977,8 @@ static int adev_get_master_mute(struct audio_hw_device *dev, bool *muted)
 static int adev_set_mode(struct audio_hw_device *dev, audio_mode_t mode)
 {
     struct audio_device *adev = (struct audio_device *)dev;
+    struct audio_usecase *usecase;
+    struct listnode *node;
 
     pthread_mutex_lock(&adev->lock);
     if (adev->mode != mode) {
@@ -3986,8 +3988,15 @@ static int adev_set_mode(struct audio_hw_device *dev, audio_mode_t mode)
         }
         adev->mode = mode;
 
-        if ((mode == AUDIO_MODE_NORMAL) && adev->voice.in_call) {
+        if ((mode != AUDIO_MODE_IN_CALL) && adev->voice.in_call) {
+            /* Software IMS can switch directly from a modem call to VoIP. */
             stop_voice_call(adev);
+
+            /* Release any PCM routes that were following the modem call. */
+            list_for_each(node, &adev->usecase_list) {
+                usecase = node_to_item(node, struct audio_usecase, adev_list_node);
+                select_devices(adev, usecase->id);
+            }
         }
     }
     pthread_mutex_unlock(&adev->lock);
