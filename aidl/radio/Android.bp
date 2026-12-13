@@ -1,0 +1,96 @@
+//
+// SPDX-FileCopyrightText: 2026 The LineageOS Project
+// SPDX-License-Identifier: Apache-2.0
+//
+
+cc_defaults {
+    name: "android.hardware.radio-samsung-defaults",
+    vendor: true,
+    cflags: [
+        "-Wall",
+        "-Wextra",
+        "-Werror",
+        "-Wno-unused-parameter",
+        "-DANDROID_MULTI_SIM",
+        "-DANDROID_SIM_COUNT_2",
+        "-DRIL_SHLIB",
+    ],
+    header_libs: ["ril_headers"],
+    shared_libs: [
+        "libbase",
+        "liblog",
+    ],
+}
+
+cc_library_shared {
+    name: "libril-samsung",
+    defaults: ["android.hardware.radio-samsung-defaults"],
+    export_include_dirs: ["ril/include"],
+    // libsec-ril expects nanopb from libril_sem.
+    whole_static_libs: ["libprotobuf-c-nano-enable_malloc-32bit"],
+    export_header_lib_headers: ["ril_headers"],
+    srcs: [
+        "ril/SamsungExports.cpp",
+        "ril/VendorRil.cpp",
+    ],
+    shared_libs: ["libdl"],
+}
+
+vintf_fragment {
+    name: "android.hardware.radio-service.samsung.xml",
+    src: "android.hardware.radio-service.samsung.xml",
+    vendor: true,
+}
+
+cc_binary {
+    name: "android.hardware.radio-service.samsung",
+    defaults: ["android.hardware.radio-samsung-defaults"],
+    relative_install_path: "hw",
+    init_rc: ["android.hardware.radio-service.samsung.rc"],
+    vintf_fragment_modules: ["android.hardware.radio-service.samsung.xml"],
+    local_include_dirs: ["include"],
+    // Must match librilutils, which provides the SAP message descriptors.
+    cflags: [
+        "-DPB_ENABLE_MALLOC",
+        "-DPB_FIELD_32BIT",
+    ],
+    static_libs: ["libprotobuf-c-nano-enable_malloc-32bit"],
+    srcs: [
+        "RadioSlot.cpp",
+        "WakeLock.cpp",
+        "common.cpp",
+        "config/HybridSlots.cpp",
+        "config/RadioConfig.cpp",
+        "data/DataConvert.cpp",
+        "data/RadioData.cpp",
+        "messaging/RadioMessaging.cpp",
+        "messaging/SmscAddress.cpp",
+        "modem/RadioModem.cpp",
+        "network/NetworkConvert.cpp",
+        "network/RadioNetwork.cpp",
+        "sap/RadioSap.cpp",
+        "service.cpp",
+        "sim/RadioSim.cpp",
+        "sim/UiccSlots.cpp",
+        "voice/AudioCallSlot.cpp",
+        "voice/CallStatePublisher.cpp",
+        "voice/RadioVoice.cpp",
+    ],
+    shared_libs: [
+        "android.hardware.audio@7.0",
+        "android.hardware.radio.config-V5-ndk",
+        "android.hardware.radio.data-V5-ndk",
+        "android.hardware.radio.messaging-V5-ndk",
+        "android.hardware.radio.modem-V5-ndk",
+        "android.hardware.radio.network-V5-ndk",
+        "android.hardware.radio.sap-V1-ndk",
+        "android.hardware.radio.sim-V5-ndk",
+        "android.hardware.radio.voice-V5-ndk",
+        "libbinder_ndk",
+        "libhardware_legacy",
+        "libhidlbase",
+        "libril-samsung",
+        "librilutils",
+        "libutils",
+    ],
+}

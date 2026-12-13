@@ -28,12 +28,14 @@
  * @param[in]  wb_amr_type   0 = disable WB, 1 = enable WB,
  *                           2 = WB (and probably NS)
  */
-typedef void (*ril_wb_amr_callback)(void *data, int wb_amr_type);
+typedef void (*ril_wb_amr_callback)(void *data, void *client, int wb_amr_type);
 
 struct ril_handle
 {
     void *client;
+    void *clients[2];
     int volume_steps_max;
+    int sim_slot;
 };
 
 
@@ -41,6 +43,8 @@ struct ril_handle
 int ril_open(struct ril_handle *ril);
 
 int ril_close(struct ril_handle *ril);
+
+int ril_set_call_sim_slot(struct ril_handle *ril, int slot);
 
 int ril_set_call_volume(struct ril_handle *ril,
                         enum _SoundType sound_type,

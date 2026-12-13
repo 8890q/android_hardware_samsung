@@ -377,13 +377,19 @@ bool voice_session_uses_wideband(struct voice_session *session)
     return session->wb_amr_type >= 1;
 }
 
-static void voice_session_wb_amr_callback(void *data, int wb_amr_type)
+static void voice_session_wb_amr_callback(void *data, void *client, int wb_amr_type)
 {
     struct audio_device *adev = (struct audio_device *)data;
     struct voice_session *session =
         (struct voice_session *)adev->voice.session;
 
     pthread_mutex_lock(&adev->lock);
+
+    /* A SIM switch can complete while this callback waits for the lock. */
+    if (session->ril.client != client) {
+        pthread_mutex_unlock(&adev->lock);
+        return;
+    }
 
     if (session->wb_amr_type != wb_amr_type) {
         session->wb_amr_type = wb_amr_type;

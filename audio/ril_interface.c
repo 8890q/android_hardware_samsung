@@ -21,6 +21,7 @@
 #include <errno.h>
 #include <dlfcn.h>
 #include <stdlib.h>
+#include <stdatomic.h>
 #include <string.h>
 
 #include <utils/Log.h>
@@ -46,16 +47,18 @@
  */
 static ril_wb_amr_callback _wb_amr_callback;
 static void *_wb_amr_data = NULL;
+static _Atomic(HRilClient) _wb_amr_client;
 
 /* This is the callback function that the RIL uses to
 set the wideband AMR state */
-static int ril_internal_wb_amr_callback(HRilClient client __unused,
+static int ril_internal_wb_amr_callback(HRilClient client,
                                         const void *data,
                                         size_t datalen)
 {
     int wb_amr_type = 0;
 
-    if (_wb_amr_data == NULL || _wb_amr_callback == NULL) {
+    if (client != atomic_load(&_wb_amr_client) ||
+        _wb_amr_data == NULL || _wb_amr_callback == NULL) {
         return -1;
     }
 
@@ -63,9 +66,9 @@ static int ril_internal_wb_amr_callback(HRilClient client __unused,
         return -1;
     }
 
-    wb_amr_type = *((int *)data);
+    wb_amr_type = *((const unsigned char *)data);
 
-    _wb_amr_callback(_wb_amr_data, wb_amr_type);
+    _wb_amr_callback(_wb_amr_data, client, wb_amr_type);
 
     return 0;
 }
@@ -85,7 +88,8 @@ static int ril_connect_if_required(struct ril_handle *ril)
         return 0;
     }
 
-    rc = Connect_RILD(ril->client);
+    rc = ril->sim_slot == 1 ? Connect_RILD_Second(ril->client)
+                            : Connect_RILD(ril->client);
     if (rc != RIL_CLIENT_ERR_SUCCESS) {
         ALOGE("FATAL: Failed to connect to RILD: %s",
               strerror(errno));
@@ -103,7 +107,9 @@ int ril_open(struct ril_handle *ril)
         return -1;
     }
 
-    ril->client = OpenClient_RILD();
+    ril->sim_slot = 0;
+    ril->clients[1] = NULL;
+    ril->client = ril->clients[0] = OpenClient_RILD();
     if (ril->client == NULL) {
         ALOGE("OpenClient_RILD() failed");
         return -1;
@@ -125,25 +131,52 @@ int ril_open(struct ril_handle *ril)
 
 int ril_close(struct ril_handle *ril)
 {
-    int rc;
+    int rc = 0;
 
-    if (ril == NULL || ril->client == NULL) {
-        return -1;
-    }
+    if (ril == NULL)
+        return -EINVAL;
 
-    rc = Disconnect_RILD(ril->client);
-    if (rc != RIL_CLIENT_ERR_SUCCESS) {
-        ALOGE("Disconnect_RILD failed");
-        return -1;
-    }
-
-    rc = CloseClient_RILD(ril->client);
-    if (rc != RIL_CLIENT_ERR_SUCCESS) {
-        ALOGE("CloseClient_RILD() failed");
-        return -1;
+    atomic_store(&_wb_amr_client, NULL);
+    for (int slot = 0; slot < 2; slot++) {
+        if (ril->clients[slot] == NULL)
+            continue;
+        /* CloseClient_RILD also disconnects and joins its reader. */
+        if (CloseClient_RILD(ril->clients[slot]) != RIL_CLIENT_ERR_SUCCESS)
+            rc = -EIO;
+        ril->clients[slot] = NULL;
     }
     ril->client = NULL;
+    return rc;
+}
 
+int ril_set_call_sim_slot(struct ril_handle *ril, int slot)
+{
+    HRilClient client;
+
+    if (ril == NULL || ril->client == NULL || slot < 0 || slot > 1)
+        return -EINVAL;
+    if (ril->sim_slot == slot)
+        return 0;
+
+    client = ril->clients[slot];
+    if (client == NULL) {
+        client = OpenClient_RILD();
+        if (client == NULL)
+            return -ENOMEM;
+        if (_wb_amr_callback != NULL &&
+            RegisterUnsolicitedHandler(client, RIL_UNSOL_SNDMGR_WB_AMR_REPORT,
+                                      ril_internal_wb_amr_callback) != RIL_CLIENT_ERR_SUCCESS) {
+            CloseClient_RILD(client);
+            return -EIO;
+        }
+        ril->clients[slot] = client;
+    }
+
+    /* Keep one client per SIM. Disconnecting here could join a WB-AMR callback
+     * waiting for the audio device lock held by adev_set_parameters(). */
+    ril->sim_slot = slot;
+    ril->client = client;
+    atomic_store(&_wb_amr_client, client);
     return 0;
 }
 
@@ -157,6 +190,7 @@ int ril_set_wb_amr_callback(struct ril_handle *ril,
         return -1;
     }
 
+    atomic_store(&_wb_amr_client, ril->client);
     _wb_amr_callback = fn;
     _wb_amr_data = data;
 

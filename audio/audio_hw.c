@@ -3829,10 +3829,38 @@ static int adev_set_parameters(struct audio_hw_device *dev, const char *kvpairs)
     int val;
 #endif
     int ret;
+    int status = 0;
 
     ALOGV("%s: enter: %s", __func__, kvpairs);
 
     parms = str_parms_create_str(kvpairs);
+
+    /* The AIDL radio service supplies the active CS-call SIM before IN_CALL. */
+    ret = str_parms_get_str(parms, "g_call_sim_slot", value, sizeof(value));
+    if (ret >= 0) {
+        char *end;
+        errno = 0;
+        long sim = strtol(value, &end, 0);
+        if (errno == 0 && end != value && *end == '\0' && (sim == 1 || sim == 2)) {
+            pthread_mutex_lock(&adev->lock);
+            ret = adev->voice.session == NULL ? -ENODEV :
+                  ril_set_call_sim_slot(&adev->voice.session->ril, (int)sim - 1);
+            if (ret == 0 && adev->voice.in_call) {
+                ril_set_call_clock_sync(&adev->voice.session->ril, SOUND_CLOCK_START);
+                set_voice_session_audio_path(adev->voice.session);
+                set_voice_session_volume(adev->voice.session, adev->voice.volume);
+                set_voice_session_mic_mute(adev->voice.session, adev->mic_mute);
+            }
+            pthread_mutex_unlock(&adev->lock);
+            if (ret != 0) {
+                ALOGE("%s: failed to select call SIM %ld: %d", __func__, sim, ret);
+                status = ret;
+            }
+        } else {
+            ALOGE("%s: invalid call SIM: %s", __func__, value);
+            status = -EINVAL;
+        }
+    }
 
     /******************************************************
      *** BT SCO
@@ -3906,11 +3934,10 @@ static int adev_set_parameters(struct audio_hw_device *dev, const char *kvpairs)
 
     str_parms_destroy(parms);
 
-    if (ret > 0)
-        ret = 0;
-
-    ALOGV("%s: exit with code(%d)", __func__, ret);
-    return ret;
+    /* Optional parameters such as g_call_state/vsid do not control this HAL's
+     * PCM lifetime; AudioFlinger switches it through AUDIO_MODE_IN_CALL. */
+    ALOGV("%s: exit with code(%d)", __func__, status);
+    return status;
 }
 
 static char* adev_get_parameters(const struct audio_hw_device *dev,
