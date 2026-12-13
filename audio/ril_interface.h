@@ -17,6 +17,7 @@
 #ifndef RIL_INTERFACE_H
 #define RIL_INTERFACE_H
 
+#include <stdbool.h>
 #include <samsung_audio.h>
 #include <secril-client.h>
 
@@ -44,7 +45,7 @@ int ril_open(struct ril_handle *ril);
 
 int ril_close(struct ril_handle *ril);
 
-int ril_set_call_sim_slot(struct ril_handle *ril, int slot);
+int ril_set_call_sim_slot(struct ril_handle *ril, int slot, bool in_call);
 
 int ril_set_call_volume(struct ril_handle *ril,
                         enum _SoundType sound_type,

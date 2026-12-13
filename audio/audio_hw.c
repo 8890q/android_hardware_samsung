@@ -3844,10 +3844,14 @@ static int adev_set_parameters(struct audio_hw_device *dev, const char *kvpairs)
         if (errno == 0 && end != value && *end == '\0' && (sim == 1 || sim == 2)) {
             pthread_mutex_lock(&adev->lock);
             ret = adev->voice.session == NULL ? -ENODEV :
-                  ril_set_call_sim_slot(&adev->voice.session->ril, (int)sim - 1);
+                  ril_set_call_sim_slot(&adev->voice.session->ril, (int)sim - 1,
+                                        adev->voice.in_call);
             if (ret == 0 && adev->voice.in_call) {
                 ril_set_call_clock_sync(&adev->voice.session->ril, SOUND_CLOCK_START);
                 set_voice_session_audio_path(adev->voice.session);
+                ril_set_two_mic_control(&adev->voice.session->ril, AUDIENCE,
+                    voice_session_uses_twomic(adev->voice.session) ?
+                    TWO_MIC_SOLUTION_ON : TWO_MIC_SOLUTION_OFF);
                 set_voice_session_volume(adev->voice.session, adev->voice.volume);
                 set_voice_session_mic_mute(adev->voice.session, adev->mic_mute);
             }

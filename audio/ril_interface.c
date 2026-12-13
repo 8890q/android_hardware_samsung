@@ -149,7 +149,7 @@ int ril_close(struct ril_handle *ril)
     return rc;
 }
 
-int ril_set_call_sim_slot(struct ril_handle *ril, int slot)
+int ril_set_call_sim_slot(struct ril_handle *ril, int slot, bool in_call)
 {
     HRilClient client;
 
@@ -174,6 +174,9 @@ int ril_set_call_sim_slot(struct ril_handle *ril, int slot)
 
     /* Keep one client per SIM. Disconnecting here could join a WB-AMR callback
      * waiting for the audio device lock held by adev_set_parameters(). */
+    if (in_call)
+        ril_set_call_clock_sync(ril, SOUND_CLOCK_STOP);
+
     ril->sim_slot = slot;
     ril->client = client;
     atomic_store(&_wb_amr_client, client);
