@@ -111,6 +111,25 @@ static struct pcm_device_profile pcm_device_capture = {
     .devices = AUDIO_DEVICE_IN_BUILTIN_MIC|AUDIO_DEVICE_IN_WIRED_HEADSET|AUDIO_DEVICE_IN_BACK_MIC|AUDIO_DEVICE_IN_BLUETOOTH_SCO_HEADSET,
 };
 
+/* VoIP capture uses 20 ms periods at every negotiated speech sampling rate. */
+static struct pcm_device_profile pcm_device_capture_voip = {
+    .config = {
+        .channels = CAPTURE_DEFAULT_CHANNEL_COUNT,
+        .rate = CAPTURE_DEFAULT_SAMPLING_RATE,
+        .period_size = CAPTURE_DEFAULT_SAMPLING_RATE / 50,
+        .period_count = CAPTURE_PERIOD_COUNT,
+        .format = PCM_FORMAT_S16_LE,
+        .start_threshold = CAPTURE_START_THRESHOLD,
+        .stop_threshold = 0,
+        .silence_threshold = 0,
+        .avail_min = 0,
+    },
+    .card = SOUND_CARD,
+    .id = SOUND_CAPTURE_DEVICE,
+    .type = PCM_CAPTURE_VOIP,
+    .devices = AUDIO_DEVICE_IN_BUILTIN_MIC|AUDIO_DEVICE_IN_WIRED_HEADSET|AUDIO_DEVICE_IN_BACK_MIC|AUDIO_DEVICE_IN_BLUETOOTH_SCO_HEADSET,
+};
+
 static struct pcm_device_profile pcm_device_capture_low_latency = {
     .config = {
         .channels = CAPTURE_DEFAULT_CHANNEL_COUNT,
@@ -132,6 +151,7 @@ static struct pcm_device_profile pcm_device_capture_low_latency = {
 static struct pcm_device_profile * const pcm_devices[] = {
     &pcm_device_playback,
     &pcm_device_capture,
+    &pcm_device_capture_voip,
     &pcm_device_capture_low_latency,
     NULL,
 };
@@ -532,6 +552,14 @@ static struct pcm_device_profile *get_pcm_device(usecase_type_t uc_type, audio_d
             break;
     }
     return pcm_devices[i];
+}
+
+static usecase_type_t get_input_usecase_type(audio_source_t source, audio_input_flags_t flags)
+{
+    if (source == AUDIO_SOURCE_VOICE_COMMUNICATION)
+        return PCM_CAPTURE_VOIP;
+
+    return flags & AUDIO_INPUT_FLAG_FAST ? PCM_CAPTURE_LOW_LATENCY : PCM_CAPTURE;
 }
 
 static struct audio_usecase *get_usecase_from_id(struct audio_device *adev,
@@ -3310,6 +3338,11 @@ static int in_set_parameters(struct audio_stream *stream, const char *kvpairs)
         /* no audio source uses val == 0 */
         if (((int)in->source != val) && (val != 0)) {
             in->source = val;
+            usecase_type_t usecase_type = get_input_usecase_type(in->source, in->input_flags);
+            if (in->usecase_type != usecase_type) {
+                in->usecase_type = usecase_type;
+                do_standby = true;
+            }
         }
     }
 
@@ -3342,6 +3375,9 @@ static int in_set_parameters(struct audio_stream *stream, const char *kvpairs)
             }
         }
     }
+    if (do_standby && !in->standby)
+        ret = do_in_standby_l(in);
+
     pthread_mutex_unlock(&adev->lock);
     pthread_mutex_unlock(&in->lock);
     pthread_mutex_unlock(&adev->lock_inputs);
@@ -4094,8 +4130,7 @@ static int adev_open_input_stream(struct audio_hw_device *dev,
                                audio_channel_count_from_in_mask(config->channel_mask)) != 0)
         return -EINVAL;
 
-    usecase_type_t usecase_type = flags & AUDIO_INPUT_FLAG_FAST ?
-                        PCM_CAPTURE_LOW_LATENCY : PCM_CAPTURE;
+    usecase_type_t usecase_type = get_input_usecase_type(source, flags);
     pcm_profile = get_pcm_device(usecase_type, devices);
     if (pcm_profile == NULL && usecase_type == PCM_CAPTURE_LOW_LATENCY) {
         // a low latency profile may not exist for that device, fall back

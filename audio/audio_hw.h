@@ -219,6 +219,7 @@ typedef enum {
     PCM_CAPTURE = 0x2,
     VOICE_CALL = 0x4,
     PCM_CAPTURE_LOW_LATENCY = 0x10,
+    PCM_CAPTURE_VOIP = 0x20,
 } usecase_type_t;
 
 struct offload_cmd {
